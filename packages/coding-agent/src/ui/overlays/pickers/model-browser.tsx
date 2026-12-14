@@ -209,7 +209,6 @@ export function modelPreview(
 	const model = item.model;
 	const ctx = model.contextWindow ?? 0;
 	const out = model.maxTokens ?? 0;
-	const free = isFreeModel(model);
 	const warning = browser.isOverContext(item) ? (
 		<text
 			spans={[
@@ -226,7 +225,7 @@ export function modelPreview(
 		const facts: { k: TspText; v: TspText }[] = [];
 		if (ctx > 0) facts.push({ k: "ctx", v: tokenCount(ctx) });
 		if (out > 0) facts.push({ k: "out", v: tokenCount(out) });
-		facts.push({ k: "价格", v: free ? t("free") : formatCostDetail(model) });
+		facts.push({ k: "价格", v: isFreeModel(model) ? t("free") : formatCostDetail(model) });
 		const credits = nextCreditRateNote(model);
 		if (credits) facts.push({ k: "then", v: credits });
 		facts.push({ k: "推理", v: model.reasoning ? "是" : "否" });
@@ -279,7 +278,7 @@ export function modelPreview(
 		});
 	}
 	fact("最大输出", out > 0 ? out.toLocaleString("en-US") : undefined);
-	fact("价格", free ? t("free") : `${previewPrice(model)} ${t("per M")}`);
+	fact("价格", isFreeModel(model) ? t("free") : previewPrice(model));
 	fact("速度", speed.length > 0 ? speed.join(" · ") : undefined);
 	fact("智力", intelligenceOf(model) === undefined ? undefined : String(intelligenceOf(model)));
 	fact("输入", model.input.join(" · "));

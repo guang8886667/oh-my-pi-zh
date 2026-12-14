@@ -88,10 +88,8 @@ export interface SessionSelectorProps {
 	readonly pinnedIds?: ReadonlySet<string>;
 	/** The folder named in the search placeholder (default: the project directory's name). */
 	readonly scopeLabel?: string;
-	/** Heading in place of `Resume Session (…)` (an import picker's). */
+	/** Heading in place of `Resume Session` (an import picker's); the scope still follows it. */
 	readonly title?: string;
-	/** Name each session's folder even without an All projects toggle (foreign imports). */
-	readonly showCwd?: boolean;
 	readonly projectName?: string;
 	/** Terminal rows: the list's row budget, and how far Page Up/Down jump. */
 	readonly terminalRows?: Reactive<number>;
@@ -278,7 +276,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 				return title === undefined ? session : { ...session, title };
 			});
 	const all = structural(() => withEdits(scope() === "all" ? (global() ?? []) : folderSessions()));
-	const showFolder = structural(() => scope() === "all" || props.showCwd === true);
+	const showFolder = structural(() => scope() === "all");
 	const pinnedFirst = (list: SessionSelectorEntry[]): SessionSelectorEntry[] => {
 		if (!pins().size) return list;
 		const pinned = list.filter(session => pins().has(session.id));
@@ -910,10 +908,16 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 						: {}),
 				facts: {
 					when: pickerAge(session.modified.getTime(), at),
-					size: formatBytes(session.size),
+					...(session.size > 0 ? { size: formatBytes(session.size) } : {}),
 					...(session.model ? { model: session.model } : {}),
 				},
-				title: `${session.cwd ? `${shortenPath(session.cwd)} · ` : ""}${pickerDate(session.modified.getTime())} · ${formatBytes(session.size)}`,
+				title: [
+					session.cwd ? shortenPath(session.cwd) : "",
+					pickerDate(session.modified.getTime()),
+					session.size > 0 ? formatBytes(session.size) : "",
+				]
+					.filter(Boolean)
+					.join(" · "),
 			};
 		});
 	});
@@ -1162,7 +1166,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 	const placeholder = (): string =>
 		message()?.kind === "loading" || scope() === "all"
 			? "Search all sessions…"
-			: folder && !props.title
+			: folder
 				? `Search sessions in ${folder}…`
 				: "Search sessions…";
 	const state = (): "ready" | "loading" | "error" =>
@@ -1199,9 +1203,7 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 		const view = families();
 		return {
 			look: "omp.sessions",
-			title:
-				props.title ??
-				`${t("Resume Session")} (${props.scopeLabel ?? t(scope() === "all" ? "all projects" : "current folder")})`,
+			title: `${props.title ?? t("Resume Session")} (${props.scopeLabel ?? t(scope() === "all" ? "all projects" : "current folder")})`,
 			field: search(),
 			sessions: visible(),
 			tokens: matches()?.tokens ?? [],
@@ -1235,7 +1237,8 @@ export function SessionSelector(props: SessionSelectorProps): JSXNode {
 						folder && passage ? `${folder}${FOLDER_SEPARATOR}${passage.text}` : folder || (passage?.text ?? ""),
 					detailHits: passage?.hits.map(([from, to]) => [from + shift, to + shift] as const) ?? [],
 					age: pickerAge(session.modified.getTime(), at),
-					size: formatBytes(session.size),
+					// An imported session's size is unknown (0), not empty.
+					size: session.size > 0 ? formatBytes(session.size) : "",
 					current: session.path === props.currentSessionPath,
 					pinned: pinned.has(session.id),
 					status: session.status,
