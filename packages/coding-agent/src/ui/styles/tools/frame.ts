@@ -139,9 +139,19 @@ export function expandHint(theme: Theme): string {
 	return theme.fg("dim", bracketed(theme, `${expandKeyLabel(theme)}: ${t("Expand")}`));
 }
 
+/** A folded code or command preview hides the start or the end of its source. */
+export function earlierLines(count: number): string {
+	const marker = t(count === 1 ? "… {count} earlier line" : "… {count} earlier lines");
+	return marker.replace("{count}", String(count));
+}
+
+export function moreLines(count: number): string {
+	return t(`… ${count} more ${count === 1 ? "line" : "lines"}`);
+}
+
 /** A hidden line count followed by the tool expansion hint, dim. */
 export function moreLinesHint(theme: Theme, hidden: number): string {
-	return `${theme.fg("dim", `… ${hidden} ${t("more lines")} `)}${expandHint(theme)}`;
+	return `${theme.fg("dim", `${moreLines(hidden)} `)}${expandHint(theme)}`;
 }
 
 /** A standalone failure with an error glyph and exactly one `Error:` prefix. */
@@ -221,6 +231,11 @@ export function statusLine(theme: Theme, line: StatusLine): string {
 	return out;
 }
 
+/** The glyph of theme icon `name` (e.g. from `opIcon`), the extension tool icon when the preset has none. */
+export function toolIcon(theme: Theme, name: string): string {
+	return theme.symbols.icon(name) || theme.symbols.icon("icon.extensionTool");
+}
+
 /** A status glyph by name, styled as tool headers draw it (`running` is the spinner). */
 export function statusIcon(
 	cx: PaintContext,
@@ -255,7 +270,7 @@ export function capLines(theme: Theme, lines: readonly string[], max: number): s
 	if (lines.length <= max) return [...lines];
 	const visible = max <= 1 ? [] : lines.slice(lines.length - (max - 1));
 	const hidden = lines.length - visible.length;
-	const marker = theme.fg("dim", `… ${hidden} earlier ${hidden === 1 ? "line" : "lines"}`);
+	const marker = theme.fg("dim", earlierLines(hidden));
 	return [`${marker} ${expandHint(theme)}`, ...visible];
 }
 
@@ -284,7 +299,7 @@ export function tailRows(theme: Theme, lines: readonly string[], limit: number, 
 	if (hidden) {
 		const marker = theme.fg(
 			"dim",
-			`… （更早的 ${hidden} 行，显示 ${shown.length} / ${hidden + shown.length}）`,
+			t(`… (${hidden} earlier lines, showing ${shown.length} of ${hidden + shown.length})`),
 		);
 		shown.push(`${marker} ${expandHint(theme)}`);
 	}
@@ -310,10 +325,7 @@ export function hangingWrap(prefix: string, continuation: string, content: strin
 export function capMoreLines(theme: Theme, lines: readonly string[], limit: number, indent: string): string[] {
 	if (lines.length <= limit) return [...lines];
 	const hidden = lines.length - limit;
-	return [
-		...lines.slice(0, limit),
-		`${indent}${theme.fg("dim", `… ${hidden} more ${hidden === 1 ? "line" : "lines"}`)}`,
-	];
+	return [...lines.slice(0, limit), `${indent}${theme.fg("dim", moreLines(hidden))}`];
 }
 
 /** Background of a framed card's tint by outcome. */

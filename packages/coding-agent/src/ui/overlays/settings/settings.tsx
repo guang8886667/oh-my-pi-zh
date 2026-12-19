@@ -27,13 +27,16 @@ import {
 	type UiNode,
 	untrack,
 } from "@oh-my-pi/pi-tui";
+import { providerDisplayName } from "@oh-my-pi/pi-catalog/compat/auth";
 import { PREFS_MENU_FOOTER_ROLE, PREFS_SEARCH_ROLE } from "@oh-my-pi/pi-tui/term/painters/prefs";
 import type { PrefsTerm } from "@oh-my-pi/pi-tui/term/painters/prefs-model";
 import { slugify } from "@oh-my-pi/pi-utils";
 import type { TspPrefsControl, TspPrefsProps, TspPrefsRow, TspPrefsSection, TspSpan } from "@oh-my-pi/pi-wire";
 import {
+	editedValues,
 	getSettingDef,
 	getSettingsForTab,
+	offeredOptions,
 	SETTING_TABS,
 	type SettingDef,
 	type SettingsHost,
@@ -203,7 +206,7 @@ function numberSteps(def: SettingDef): Record<string, string> | undefined {
 	for (const option of def.options) {
 		const n = numericOption(option.value);
 		if (n === undefined) return undefined;
-		labels[String(n)] = option.label;
+		labels[String(n)] = t(option.label);
 	}
 	return labels;
 }
@@ -351,12 +354,13 @@ export function SettingsWindow(props: {
 
 	/** Every choice a plain menu row lists: an enum's values, a non-numeric submenu's options; none for other rows. */
 	const menuChoices = (def: SettingDef): MenuChoice[] => {
-		if (def.type === "enum") return def.values.map(value => ({ value, label: value }));
+		if (def.type === "enum") return def.values.map(value => ({ value, label: t(value) }));
 		if (def.type !== "submenu" || numberSteps(def)) return [];
+		const runtime = context.runtimeOptions?.has(def.path);
 		return submenuOptions(def).map(option => ({
 			value: option.value,
-			label: option.label,
-			detail: option.description,
+			label: runtime ? option.label : t(option.label),
+			detail: !runtime && option.description ? t(option.description) : option.description,
 		}));
 	};
 
@@ -389,10 +393,11 @@ export function SettingsWindow(props: {
 	};
 
 	const multiValue = (def: SettingDef & { type: "multiselect" }, value: unknown): string => {
+		const offered = offeredOptions(def);
 		const labels = Array.isArray(value)
 			? value.flatMap(entry => {
 					const option =
-						typeof entry === "string" ? def.options.find(candidate => candidate.value === entry) : undefined;
+						typeof entry === "string" ? offered.find(candidate => candidate.value === entry) : undefined;
 					return option ? [t(option.label)] : [];
 				})
 			: [];
@@ -404,7 +409,7 @@ export function SettingsWindow(props: {
 		const limits = settings.normalizeProviderLimits(value);
 		const pairs = Object.entries(limits).sort(([a], [b]) => a.localeCompare(b));
 		if (pairs.length === 0) return t("Unlimited");
-		return pairs.map(([provider, limit]) => `${provider}: ${limit}`).join(", ");
+		return pairs.map(([provider, limit]) => `${providerDisplayName(provider)}: ${limit}`).join(", ");
 	};
 
 	const defaultLabel = (def: SettingDef): string => {
@@ -414,7 +419,8 @@ export function SettingsWindow(props: {
 				return value ? t("On") : t("Off");
 			case "submenu": {
 				const raw = submenuValue(def.path, value);
-				return submenuOptions(def).find(option => option.value === raw)?.label ?? raw;
+				const label = submenuOptions(def).find(option => option.value === raw)?.label ?? raw;
+				return context.runtimeOptions?.has(def.path) ? label : t(label);
 			}
 			case "multiselect":
 				return multiValue(def, value);
@@ -726,7 +732,7 @@ export function SettingsWindow(props: {
 				return;
 			}
 			case "multiselect":
-				editing.set({ kind: "multi", row: id, option: def.options[0]?.value ?? "" });
+				editing.set({ kind: "multi", row: id, option: offeredOptions(def)[0]?.value ?? "" });
 				return;
 			case "providerLimits":
 				editing.set({
@@ -794,7 +800,7 @@ export function SettingsWindow(props: {
 	const applyMulti = (id: string, values: readonly string[]): void => {
 		const def = getSettingDef(entries, id);
 		if (def?.type !== "multiselect") return;
-		const next = values.filter(value => def.options.some(option => option.value === value));
+		const next = editedValues(def, settings.get(def.path), values);
 		settings.set(def.path, next);
 		callbacks.onChange(def.path, next);
 		if (editing()?.row === id) live.set(live() + 1);
@@ -1196,18 +1202,24 @@ export function SettingsWindow(props: {
 					mono: !def.secret && MONO_TEXT_SETTING.test(def.path) ? true : undefined,
 				};
 			case "providerLimits":
-				return { k: "action", label: "Edit…", act: "edit" };
-			case "multiselect":
+				return { k: "action", label: t("Edit…"), act: "edit" };
+			case "multiselect": {
+				const offered = offeredOptions(def);
 				return {
 					k: "multi",
-					values: Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [],
-					options: def.options.map(option => ({
+					values: Array.isArray(value)
+						? value.filter(
+								(v): v is string => typeof v === "string" && offered.some(option => option.value === v),
+							)
+						: [],
+					options: offered.map(option => ({
 						value: option.value,
-						label: option.label,
-						detail: option.description,
+						label: t(option.label),
+						detail: option.description ? t(option.description) : undefined,
 					})),
 					ordered: def.ordered || undefined,
 				};
+			}
 		}
 	};
 
@@ -1233,8 +1245,10 @@ export function SettingsWindow(props: {
 			if (item.heading) continue;
 			const row = prefsRow(item);
 			if (!row) continue;
-			const group = sectionLabel(item.def!.group ?? "General");
-			const slug = slugify(group);
+			// Section ids must survive language switches; slugify drops all Chinese characters.
+			const groupName = item.def!.group ?? "General";
+			const slug = slugify(groupName);
+			const group = sectionLabel(groupName);
 			const ref = item.page
 				? { id: `${item.page}/${slug}`, title: group, page: item.page }
 				: { id: slug, title: group };
@@ -1248,7 +1262,8 @@ export function SettingsWindow(props: {
 	const focus = (): string | null => {
 		if (sectionFocus()) {
 			const run = runs()[activeRun()];
-			return run?.name ? slugify(run.name) : null;
+			const group = run && items()[run.first]?.def?.group;
+			return group ? slugify(group) : null;
 		}
 		return selectedId() ?? null;
 	};

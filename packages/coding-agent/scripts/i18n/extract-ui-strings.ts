@@ -28,7 +28,7 @@ const SCAN_DIRS = ["ui", "modes", "cli", "config", "commands", "slash-commands"]
 // Settings definitions live beside their domain (`session/settings.ts`,
 // `tools/settings.ts`, …) but render in the settings window; count them even
 // though the rest of their directory is diagnostics and model prompts.
-const SETTINGS_FILE = /(^|\/)settings\.ts$/;
+const SETTINGS_FILE = /(^|[\\/-])settings\.ts$/;
 
 /** Wire schemas and protocol frames are machine-facing; their strings are not chrome. */
 const SKIP_PATH = [/^modes\/rpc\//, /^jsonrpc\//, /^i18n\//, /^sdk\.ts$/];
@@ -71,9 +71,10 @@ interface AstNode {
 
 const found = new Map<string, Set<string>>();
 
-function add(raw: string, file: string): void {
+function add(raw: string, file: string, settingDescription = false): void {
 	const text = raw.replace(/\s+/g, " ").trim();
-	if (!interesting(text)) return;
+	// Settings often include long explanations or a literal endpoint such as local://.
+	if (!interesting(text) && !(settingDescription && /[A-Za-z]/.test(text))) return;
 	let files = found.get(text);
 	if (files === undefined) found.set(text, (files = new Set()));
 	files.add(path.relative(SRC, file));
@@ -178,7 +179,7 @@ function walk(node: unknown, file: string, inType = false): void {
 		const name = propertyName(n);
 		if (name !== undefined && COPY_KEYS.has(name)) {
 			const value = stringValue(n.value);
-			if (value !== undefined) add(value, file);
+			if (value !== undefined) add(value, file, name === "description" && SETTINGS_FILE.test(file));
 		}
 		if (name !== undefined && ARRAY_COPY_OBJECTS.has(name)) addArrayStrings(n.value, file);
 	}
@@ -229,7 +230,7 @@ function sourceFiles(dir: string): string[] {
 	return out;
 }
 
-const files = new Set<string>();
+const files = new Set<string>([path.join(SRC, "debug", "menu.ts")]);
 for (const dir of SCAN_DIRS) {
 	const full = path.join(SRC, dir);
 	if (fs.existsSync(full)) for (const file of sourceFiles(full)) files.add(file);

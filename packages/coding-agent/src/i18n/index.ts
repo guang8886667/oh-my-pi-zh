@@ -39,6 +39,17 @@ let locale: UiLocale = "en";
 /** Counts and status lines the dictionary cannot hold: one rule per shape. */
 const RULES: readonly (readonly [RegExp, (m: RegExpMatchArray) => string])[] = [
 	[/^(\d+) skills?$/, m => `${m[1]} 个技能`],
+	[/^(\d+) files?$/, m => `${m[1]} 个文件`],
+	[/^Reloaded (\d+) subagents?$/, m => `已重新加载 ${m[1]} 个子代理`],
+	[/^(\d+) changed$/, m => `${m[1]} 个有变更`],
+	[/^\+(\d+) more files? changed$/, m => `另有 ${m[1]} 个文件已更改`],
+	[/^\[timeout clamped: (\d+(?:\.\d+)?s) → (\d+(?:\.\d+)?s)\]$/, m => `[超时时间已调整：${m[1]} → ${m[2]}]`],
+	[/^(\d+(?:\.\d+)?%) of window$/, m => `上下文窗口的 ${m[1]}`],
+	[/^(\d+(?:\.\d+)?%) of (\S+) base$/, m => `基准窗口 ${m[2]} 的 ${m[1]}`],
+	[/^fixed (\S+), capped by window$/, m => `固定值 ${m[1]}，受窗口上限限制`],
+	[/^Remove saved tool outputs from sessions unused for (\d+) days$/, m => `删除 ${m[1]} 天未使用的会话中保存的工具输出`],
+	[/^\+(\d+) lines$/, m => `+${m[1]} 行`],
+	[/^(\d+) chars$/, m => `${m[1]} 个字符`],
 	[/^(\d+) active tools$/, m => `${m[1]} 个活动工具`],
 	[/^(\d+) active \/ (\d+) available$/, m => `${m[1]} 个活动 / ${m[2]} 个可用`],
 	[/^context (\d+)% used$/, m => `上下文已用 ${m[1]}%`],

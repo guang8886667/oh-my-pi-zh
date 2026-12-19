@@ -3,6 +3,7 @@ import type { UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter } from "@oh-my-pi/pi-tui/term/paint";
 import { padTo, truncate, truncateStart, visibleWidth } from "@oh-my-pi/pi-tui/text/width";
 import type { TspTextProps } from "@oh-my-pi/pi-wire";
+import { t } from "../../../../i18n";
 import type { LiveCardTerm } from "../../../apps/live-visualizer/live-visualizer";
 import { type LivePhase, PHASE_COLORS, PHASE_ICONS } from "../../../apps/live-visualizer/model";
 import { keyLabel } from "../../../keys/hints";
@@ -60,11 +61,12 @@ defineRolePainter("card", "omp.app.live", (node, cx): Block => {
 	}
 	const frames = theme.symbols.spinnerFrames;
 	const icon = phase === "working" && frames.length > 0 ? frames[frame % frames.length] : PHASE_ICONS[phase];
-	const status = `${icon} ${phase}`;
+	const status = `${icon} ${t(phase)}`;
 	const edge = width - 2;
-	const full = ` ${status} · ${keyLabel(theme, "space")} mute · ${keyLabel(theme, "escape")} end `;
+	const basic = ` ${status} · ${keyLabel(theme, "space")} ${t("mute")} · ${keyLabel(theme, "escape")} ${t("end")} `;
+	const full = `${basic}· ${keyLabel(theme, "i")} ${t("mic")} · ${keyLabel(theme, "o")} ${t("speaker")} `;
 	const short = ` ${status} `;
-	const label = edge >= visibleWidth(full) + 1 ? full : edge >= visibleWidth(short) + 1 ? short : "";
+	const label = [full, basic, short].find(candidate => edge >= visibleWidth(candidate) + 1) ?? "";
 	const corner = right ? box.bottomRight : "";
 	if (label === "") rows.push(border(`${box.bottomLeft}${box.horizontal.repeat(edge)}${corner}`));
 	else {

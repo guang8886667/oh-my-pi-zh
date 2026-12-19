@@ -15,6 +15,7 @@ import { replaceTabs } from "@oh-my-pi/pi-tui/text/width";
 import { sanitizeText } from "@oh-my-pi/pi-utils";
 import { splitAroundViews } from "@oh-my-pi/pi-utils/view-split";
 import type { TspAgentProps, TspSpan } from "@oh-my-pi/pi-wire";
+import { t } from "../../i18n";
 import { formatTaskId } from "../../task/task-details";
 import { formatChangesOmitted } from "../../tools/details/bash";
 import {
@@ -176,7 +177,7 @@ function itemSpans(items: NonNullable<StatusFace["items"]>): TspSpan[] {
 		const span: TspSpan = { t: plain(name), s: items.paths ? "path" : "code", ...(href ? { href } : {}) };
 		return i > 0 ? [{ t: "  " }, span] : [span];
 	});
-	if (more > 0) spans.push({ t: `  +${more} more`, s: "muted" });
+	if (more > 0) spans.push({ t: `  ${t("+{count} more").replace("{count}", String(more))}`, s: "muted" });
 	return spans;
 }
 
@@ -253,7 +254,11 @@ function StatusSection(props: { readonly log: StatusEventLog; readonly expanded:
 	return (
 		<col key="status" role="omp.run.status" gap="none">
 			{hidden > 0 && (
-				<text key="earlier" spans={[{ t: `${hidden} earlier`, s: "muted" }]} role="omp.run.status.earlier" />
+				<text
+					key="earlier"
+					spans={[{ t: t("{count} earlier").replace("{count}", String(hidden)), s: "muted" }]}
+					role="omp.run.status.earlier"
+				/>
 			)}
 			{events.slice(from).map((event, i) => (
 				<StatusEvent event={event} expanded={props.expanded} nodeKey={`s${hidden + i}`} />
@@ -452,13 +457,13 @@ function evalHead(
 	const badges: { text: string; title?: string }[] = [...new Set(languages)].map(language => ({ text: language }));
 	if (!frozen && details?.async?.state === "running")
 		badges.push({
-			text: "background",
-			title: `Backgrounded as job ${details.async.jobId}`,
+			text: t("background"),
+			title: `${t("Backgrounded as job")} ${details.async.jobId}`,
 		});
 	return {
-		title: (count > 1 ? "" : plain(title ?? "").trim()) || "Eval",
+		title: (count > 1 ? "" : plain(title ?? "").trim()) || t("Eval"),
 		...(badges.length > 0 ? { badges } : {}),
-		...(count > 1 ? { meta: [`${count} cells`] } : {}),
+		...(count > 1 ? { meta: [t("{count} cells").replace("{count}", String(count))] } : {}),
 	};
 }
 
@@ -497,8 +502,8 @@ function resultView(result: ToolResult<EvalToolDetails>, state: ToolViewState, a
 	const previewLines = context?.previewLines ?? DEFAULT_PREVIEW_LINES;
 	const changesOmitted =
 		typeof details?.changesOmitted === "number" && details.changesOmitted > 0 ? details.changesOmitted : undefined;
-	const facts = details?.notice ? [details.notice] : [];
-	if (changesOmitted) facts.push(formatChangesOmitted(changesOmitted));
+	const facts = details?.notice ? [t(details.notice)] : [];
+	if (changesOmitted) facts.push(t(formatChangesOmitted(changesOmitted)));
 	const callFacts = { facts, meta: details?.meta };
 	const shared = {
 		cellsExpanded: expanded,

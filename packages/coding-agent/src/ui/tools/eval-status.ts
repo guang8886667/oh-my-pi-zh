@@ -9,6 +9,7 @@
  */
 import { formatBytes, formatDuration, formatNumber, pluralize, sanitizeText } from "@oh-my-pi/pi-utils";
 import { replaceTabs, truncate } from "@oh-my-pi/pi-tui/text/width";
+import { t } from "../../i18n";
 import type { EvalStatusEvent } from "../../tools/details/eval";
 import { splitPathAndSel } from "../../tools/details/read";
 import { shortenPath } from "../../utils/render-utils";
@@ -147,7 +148,10 @@ function oneLine(value: string, max = MAX_TEXT): string {
 
 /** `3 files`, with the count shortened (`1.2K files`). */
 function counted(count: number, noun: string): StatusFact {
-	return { t: `${formatNumber(count)} ${pluralize(noun, count)}` };
+	// A measure word belongs to this count, not to bare words such as "file" or "output".
+	const key = `eval:${noun}`;
+	const unit = t(key);
+	return { t: `${formatNumber(count)} ${unit === key ? pluralize(noun, count) : unit}` };
 }
 
 /** A path run: home shortened, the read selector (`:1-50`) kept for the host to set apart. */
@@ -164,7 +168,9 @@ export function formatMs(ms: number): string {
 
 /** The `exit N` fact of a non-zero exit code, else none. */
 function exitFact(code: number | undefined): StatusFact[] {
-	return code === undefined || code === 0 ? [] : [{ t: `exit ${code}`, tone: "error" }];
+	return code === undefined || code === 0
+		? []
+		: [{ t: t("exit {code}").replace("{code}", String(code)), tone: "error" }];
 }
 
 /** MCP progress of an `mcp_progress` event. */
@@ -273,7 +279,15 @@ function splitCall(detail: string): { callee: string; rest: string } | undefined
 function failure(event: EvalStatusEvent): string | undefined {
 	const error = eventText(event, "error");
 	if (error) return oneLine(error);
-	return event.hasError === true ? "failed" : undefined;
+	return event.hasError === true ? t("failed") : undefined;
+}
+
+/**
+ * Theme icon name of `op`: an eval op, or a session tool called by name (eval cells, bash tool commands);
+ * the extension tool icon for any other.
+ */
+export function opIcon(op: string): string {
+	return OP_ICONS[op] ?? (op.startsWith("mcp__") ? "mcp" : "icon.extensionTool");
 }
 
 /** The face of `event`. */
@@ -281,7 +295,7 @@ export function statusFace(event: EvalStatusEvent): StatusFace {
 	const { op } = event;
 	const error = failure(event);
 	const face: StatusFace = {
-		icon: OP_ICONS[op] ?? (op.startsWith("mcp__") ? "mcp" : "icon.extensionTool"),
+		icon: opIcon(op),
 		verb: op,
 		target: [],
 		facts: [],
@@ -350,7 +364,7 @@ function opFace(op: string, event: EvalStatusEvent, face: StatusFace): Partial<S
 								{ t: oneLine(value), ink: "string" },
 							],
 						}
-					: { target: [{ t: key, ink: "chip" }], facts: [{ t: "unset" }] };
+					: { target: [{ t: key, ink: "chip" }], facts: [{ t: t("unset") }] };
 			const keys = names(event, "keys");
 			return {
 				facts: count === undefined ? [] : [counted(count, "variable")],
@@ -359,7 +373,7 @@ function opFace(op: string, event: EvalStatusEvent, face: StatusFace): Partial<S
 		}
 		case "grep": {
 			const runs: StatusRun[] = [{ t: oneLine(eventText(event, "pattern") ?? ""), ink: "string" }];
-			if (path) runs.push({ t: " in ", ink: "muted" }, pathRun(path));
+			if (path) runs.push({ t: t(" in "), ink: "muted" }, pathRun(path));
 			return { target: runs, facts: count === undefined ? [] : [counted(count, "match")] };
 		}
 		case "glob": {
@@ -379,7 +393,7 @@ function opFace(op: string, event: EvalStatusEvent, face: StatusFace): Partial<S
 			return {
 				verb: "sh",
 				target: [{ t: oneLine(eventText(event, "cmd") ?? ""), ink: "code" }],
-				facts: timedOut ? [{ t: "timed out", tone: "warning" }] : exitFact(code),
+				facts: timedOut ? [{ t: t("timed out"), tone: "warning" }] : exitFact(code),
 				failed: face.failed || (code !== undefined && code !== 0),
 				error: quiet ? undefined : face.error,
 				...(output ? { preview: { text: output } } : {}),
@@ -389,7 +403,7 @@ function opFace(op: string, event: EvalStatusEvent, face: StatusFace): Partial<S
 			return {
 				facts:
 					event.committed === true
-						? [{ t: "list updated", tone: "success" }]
+						? [{ t: t("list updated"), tone: "success" }]
 						: chars === undefined
 							? []
 							: [counted(chars, "char")],
@@ -424,16 +438,19 @@ function opFace(op: string, event: EvalStatusEvent, face: StatusFace): Partial<S
 					...(count === undefined ? [] : [counted(count, "output")]),
 					...(chars === undefined ? [] : [counted(chars, "char")]),
 					...(total === undefined ? [] : [counted(total, "char")]),
-					...(available === undefined ? [] : [{ t: `${formatNumber(available)} available` }]),
+					...(available === undefined
+						? []
+						: [{ t: t("{count} available").replace("{count}", formatNumber(available)) }]),
 				],
-				...(missing.length > 0 ? { failed: true, error: `not found: ${oneLine(missing.join(", "))}` } : {}),
+				...(missing.length > 0 ? { failed: true, error: `${t("not found")}: ${oneLine(missing.join(", "))}` } : {}),
 			};
 		}
 		case "pip": {
 			const installed = names(event, "installed");
 			const code = eventNumber(event, "exit_code");
 			const facts = exitFact(code);
-			if (installed.length > 0) facts.unshift({ t: `${installed.length} installed`, tone: "success" });
+			if (installed.length > 0)
+				facts.unshift({ t: t("{count} installed").replace("{count}", String(installed.length)), tone: "success" });
 			return {
 				verb: "%pip",
 				target: [{ t: oneLine(eventText(event, "args") ?? ""), ink: "code" }],
@@ -457,13 +474,15 @@ function opFace(op: string, event: EvalStatusEvent, face: StatusFace): Partial<S
 			return {
 				verb: "%timeit",
 				facts: [
-					...(totalMs !== undefined && loops ? [{ t: `${formatMs(totalMs / loops)} per loop` }] : []),
+					...(totalMs !== undefined && loops
+						? [{ t: t("{duration} per loop").replace("{duration}", formatMs(totalMs / loops)) }]
+						: []),
 					...(loops === undefined ? [] : [counted(loops, "loop")]),
 				],
 			};
 		}
 		case "reset":
-			return { verb: "%reset", target: [{ t: "namespace cleared", ink: "muted" }] };
+			return { verb: "%reset", target: [{ t: t("namespace cleared"), ink: "muted" }] };
 		case "workpool": {
 			const action = eventText(event, "action") ?? "";
 			const noun = action === "create" ? "worker" : action === "close" ? "dropped item" : "item";

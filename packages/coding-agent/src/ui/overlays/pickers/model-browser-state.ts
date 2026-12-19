@@ -17,13 +17,13 @@
  */
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { Model } from "@oh-my-pi/pi-ai";
-import { t } from "../../../i18n";
+import { providerDisplayName } from "@oh-my-pi/pi-catalog/compat/auth";
 import { providerEntry } from "@oh-my-pi/pi-catalog/compat/providers";
-import { getFactoryDroidCreditRate } from "@oh-my-pi/pi-catalog/models";
 import { batch, type KeyEvent, type Signal, signal } from "@oh-my-pi/pi-tui";
 import { presetSymbols } from "@oh-my-pi/pi-tui/theme/symbols";
 import { sanitizeText, formatNumber } from "@oh-my-pi/pi-utils";
 import type { TspPickerGroup, TspPickerItem, TspText } from "@oh-my-pi/pi-wire";
+import { getLocale, t, type UiLocale } from "../../../i18n";
 import {
 	buildSearchAffinity,
 	formatCostDetail,
@@ -41,9 +41,9 @@ import {
 	ModelItemRanker,
 	type ModelSearchIndex,
 	measuredPerf,
+	modelFactLabel,
 	modelIdentityKey,
 	modelSearchText,
-	nextCreditRateNote,
 	nextPriceChange,
 	parseProviderScopedQuery,
 	pickerPrice,
@@ -57,7 +57,6 @@ import {
 	tieredPerf,
 	thinkingDotToken,
 } from "../../../modes/view-model/overlays/model-browser";
-import { connectedProviderName } from "../../../modes/view-model/chrome/format";
 import { fuzzyHits, fuzzyRank } from "../../../utils/fuzzy";
 import type { ConfiguredThinkingLevel } from "../../../utils/render-utils";
 import { editLine, type LineState } from "../settings/line-edit";
@@ -106,6 +105,7 @@ function perfText(item: ModelBrowserItem, measured: MeasuredPerf | undefined, mo
 
 /** Every input a picker row reads besides its item (and the service tier, kept per row). */
 interface PickerRowKey {
+	readonly locale: UiLocale;
 	readonly roles: RoleAssignments;
 	readonly perf: ReadonlyMap<string, ModelBrowserPerf>;
 	/** The source's preference store (role labels and visibility). */
@@ -138,6 +138,7 @@ let sharedPickerRows: PickerRowStore | undefined;
 /** Whether `store` serves `key` now, its perf map aside (the clock is read only while a price change is pending). */
 function storeServes(store: PickerRowStore, key: PickerRowKey): boolean {
 	return (
+		store.locale === key.locale &&
 		store.roles === key.roles &&
 		store.preferences === key.preferences &&
 		store.revision === key.revision &&
@@ -227,7 +228,7 @@ export interface ModelBrowserView {
 	readonly query: string;
 	readonly cursor: number;
 	readonly focused: boolean;
-	readonly showProvider: boolean;
+	readonly providerPlacement: "prefix" | "suffix" | "none";
 	/** Rows in the window, from {@link start}. */
 	readonly rows: readonly (ModelRowView | null)[];
 	/** Visible rows in total (scrollbar). */
@@ -297,8 +298,6 @@ export class ModelBrowserState {
 	#affinity: SearchAffinity = { models: new Map(), providers: new Map() };
 	readonly #searchIndex?: ModelSearchIndex;
 	#ranker: { source: readonly BrowserRow[]; affinity: SearchAffinity; ranker: ModelItemRanker } | undefined;
-	/** When the earliest dated credit card of a listed model takes effect (the `free` search word follows it). */
-	#nextCreditChange = Number.POSITIVE_INFINITY;
 	/** The rows last sent whole as picker `items`, and the ids patched since. */
 	#pickerBase: readonly TspPickerItem[] | undefined;
 	readonly #pickerPatched = new Set<string>();
@@ -332,7 +331,6 @@ export class ModelBrowserState {
 		batch(() => {
 			const key = this.selected()?.selector;
 			this.#items.set(this.#withSeparator(items));
-			this.#trackCreditClock();
 			this.#refilter(key);
 			this.onSelectionChange?.(this.selected());
 			if (key) this.selectSelector(key);
@@ -372,10 +370,7 @@ export class ModelBrowserState {
 		this.#showProvider.set(show);
 	}
 
-	/**
-	 * Whether picker rows' labels are model names instead of `provider/id` selectors: the switcher's,
-	 * whose logos name the provider and whose thinking chip names the highlighted model's selector.
-	 */
+	/** Show model names in the switcher; the selected model's exact selector is shown separately. */
 	setPickerNames(names: boolean): void {
 		this.#pickerNames.set(names);
 	}
@@ -436,13 +431,11 @@ export class ModelBrowserState {
 
 	/** The rows the list shows now, rule included. */
 	get visible(): readonly BrowserRow[] {
-		this.#syncCreditClock();
 		return this.#visible();
 	}
 
 	/** The selected model; undefined when the list is empty. */
 	selected(): ModelBrowserItem | undefined {
-		this.#syncCreditClock();
 		const row = this.#visible()[this.#selected()];
 		return row && !isSeparator(row) ? row : undefined;
 	}
@@ -645,7 +638,7 @@ export class ModelBrowserState {
 		return perfText(item, this.measured(item), mode);
 	}
 
-	/** The detail line's facts after the name: badges, window, output, price, capabilities, speed, credits, blurb. */
+	/** The detail line's facts after the name: badges, window, output, price, capabilities, speed, blurb. */
 	detailFacts(
 		item: ModelBrowserItem,
 		options: { badges: boolean; description: boolean; symbol?: (key: string) => string },
@@ -653,15 +646,15 @@ export class ModelBrowserState {
 		const model = item.model;
 		const facts: string[] = [];
 		if (options.badges) {
-			if (model.isNew) facts.push("new");
-			if (model.isBeta) facts.push("beta");
-			if (model.isRecommended) facts.push("recommended");
+			if (model.isNew) facts.push(modelFactLabel("new"));
+			if (model.isBeta) facts.push(t("beta"));
+			if (model.isRecommended) facts.push(t("recommended"));
 		}
-		if (model.contextWindow) facts.push(`${tokenCount(model.contextWindow)} ctx`);
-		if (model.maxTokens) facts.push(`${tokenCount(model.maxTokens)} out`);
+		if (model.contextWindow) facts.push(`${tokenCount(model.contextWindow)} ${t("ctx")}`);
+		if (model.maxTokens) facts.push(`${tokenCount(model.maxTokens)} ${t("out")}`);
 		facts.push(formatCostDetail(model));
-		if (model.reasoning) facts.push("reasoning");
-		if (model.input.includes("image")) facts.push("vision");
+		if (model.reasoning) facts.push(t("reasoning"));
+		if (model.input.includes("image")) facts.push(t("vision"));
 		const int = intelligenceOf(model);
 		if (int !== undefined) facts.push(`${(options.symbol ?? glyph)("icon.intelligence")} ${int}`);
 		const measured = this.measured(item);
@@ -671,8 +664,6 @@ export class ModelBrowserState {
 		} else if (model.tps != null && Number.isFinite(model.tps) && model.tps > 0) {
 			facts.push(`~${formatTps(model.tps)}`);
 		}
-		const credits = nextCreditRateNote(model);
-		if (credits) facts.push(credits);
 		if (options.description) {
 			const description = flatDescription(model.description);
 			if (description) facts.push(description);
@@ -690,16 +681,22 @@ export class ModelBrowserState {
 		}));
 	}
 
+	#displayName(item: ModelBrowserItem): string | undefined {
+		if (item.provider === "") return undefined;
+		return this.#pickerNames() || providerEntry(item.provider)?.useModelNamesInPicker ? item.model.name : undefined;
+	}
+
 	/** One model row's facts. */
 	rowView(item: ModelBrowserItem): ModelRowView {
 		const model = item.model;
 		const window = model.contextWindow ?? 0;
+		const displayName = this.#displayName(item);
 		return {
 			selector: item.selector,
 			provider: item.provider,
 			id: item.id,
 			...(item.labelColor ? { labelColor: item.labelColor } : {}),
-			...(providerEntry(item.provider)?.useModelNamesInPicker ? { displayName: model.name } : {}),
+			...(displayName !== undefined ? { displayName } : {}),
 			current: item.selector === this.#current(),
 			...(this.isOverContext(item) ? { overContext: tokenCount(window) } : {}),
 			...(intelligenceOf(model) !== undefined ? { intelligence: intelligenceOf(model) } : {}),
@@ -711,7 +708,6 @@ export class ModelBrowserState {
 
 	/** The terminal snapshot; `symbol` resolves the theme's glyphs. */
 	view(symbol: (key: string) => string = glyph): ModelBrowserView {
-		this.#syncCreditClock();
 		const rows = this.#visible();
 		const max = this.#maxVisible();
 		const start = this.#start();
@@ -727,19 +723,20 @@ export class ModelBrowserState {
 			query: query.text,
 			cursor: query.cursor,
 			focused: this.#focused(),
-			showProvider: this.#showProvider(),
+			providerPlacement: !this.#showProvider() ? "none" : this.#pickerNames() ? "suffix" : "prefix",
 			rows: window,
 			total: rows.length,
 			start,
 			maxVisible: max,
 			selected: this.#selected(),
 			hovered: this.#hovered(),
-			empty:
+			empty: t(
 				this.#emptyText?.() ?? (query.text.trim() ? "  No matching models" : "  No models available in this scope"),
+			),
 			detail: selected
 				? {
 						facts: [
-							selected.model.name,
+							this.#pickerNames() && selected.provider !== "" ? selected.selector : selected.model.name,
 							...this.detailFacts(selected, { badges: true, description: true, symbol }),
 						],
 						...(this.isOverContext(selected)
@@ -754,18 +751,17 @@ export class ModelBrowserState {
 
 	// ─── Picker (`picker` kind) ─────────────────────────────────────────────
 
-	/** A picker row's label: a quick role's `@role` key, the model's name, or its selector. */
+	/** A picker row's label: a quick role's `@role` key, a model name, or a provider label and model id. */
 	pickerLabel(item: ModelBrowserItem): string {
 		if (item.provider === "") return item.id;
-		return this.#pickerNames() || providerEntry(item.provider)?.useModelNamesInPicker
-			? item.model.name
-			: item.selector;
+		return this.#displayName(item) ?? `${providerDisplayName(item.provider)}/${item.id}`;
 	}
 
 	/** The row store for the inputs as they are now: this browser's, the shared one, or a fresh one. */
 	#pickerRowStore(): PickerRowStore {
 		const perf = this.#perf();
 		const key: PickerRowKey = {
+			locale: getLocale(),
 			roles: this.#roles(),
 			perf,
 			preferences: this.source.preferences ?? this.source,
@@ -811,12 +807,15 @@ export class ModelBrowserState {
 		const badges: { text: string; tone?: "accent" | "warning" | "success"; title?: string }[] = [];
 		if (overContext) {
 			badges.push({
-				text: `ctx>${tokenCount(model.contextWindow ?? 0)}`,
+				text: `${t("ctx")}>${tokenCount(model.contextWindow ?? 0)}`,
 				tone: "warning",
-				title: `Context ${tokenCount(this.#contextTokens)} exceeds this model's limit; picking it compacts first`,
+				title: t("Context {used} exceeds this model's limit; picking it compacts first").replace(
+					"{used}",
+					tokenCount(this.#contextTokens),
+				),
 			});
 		}
-		if (model.isNew) badges.push({ text: t("new"), tone: "accent" });
+		if (model.isNew) badges.push({ text: modelFactLabel("new"), tone: "accent" });
 		if (model.isBeta) badges.push({ text: t("beta"), tone: "warning" });
 		if (isFreeModel(model)) badges.push({ text: t("free"), tone: "success" });
 		const chips = (store.held.get(modelIdentityKey(model)) ?? []).map(({ role, assignment }) => {
@@ -830,13 +829,14 @@ export class ModelBrowserState {
 		});
 		// Quick-role rows (`@role`) name the role and trail the model they apply.
 		const quickRole = item.provider === "" && item.id.startsWith("@");
+		const label = this.pickerLabel(item);
 		const title = [
-			...(store.pickerNames && item.provider !== "" ? [item.selector] : []),
-			...(model.int != null && Number.isFinite(model.int) ? [`Intelligence ${Math.round(model.int)}`] : []),
+			...(item.provider !== "" && label !== item.selector ? [item.selector] : []),
+			...(model.int != null && Number.isFinite(model.int) ? [`${t("Intelligence")} ${Math.round(model.int)}`] : []),
 		].join(" · ");
 		const row: TspPickerItem = {
 			id: item.selector,
-			label: this.pickerLabel(item),
+			label,
 			mark: providerMark(model.provider),
 			mono: true,
 			...(quickRole ? { detail: `${model.provider}/${model.id}` } : {}),
@@ -921,7 +921,6 @@ export class ModelBrowserState {
 		hits: Record<string, [number, number][]> | undefined;
 		count: number;
 	} {
-		this.#syncCreditClock();
 		const visible = this.#visible();
 		const query = this.query.trim();
 		const split = visible.findIndex(isSeparator);
@@ -939,7 +938,7 @@ export class ModelBrowserState {
 		if (grouping.rest === null) push(visible);
 		else {
 			if (recent.length > 0) {
-				order.push({ group: "recent", label: "Recent", count: recent.length });
+				order.push({ group: "recent", label: t("Recent"), count: recent.length });
 				push(recent);
 			}
 			if (grouping.providers) {
@@ -949,7 +948,7 @@ export class ModelBrowserState {
 					while (end < rest.length && (rest[end] as ModelBrowserItem).provider === provider) end++;
 					order.push({
 						group: `provider:${provider}:${start}`,
-						label: connectedProviderName(provider),
+						label: providerDisplayName(provider),
 						count: end - start,
 					});
 					push(rest.slice(start, end));
@@ -957,7 +956,7 @@ export class ModelBrowserState {
 				}
 			} else {
 				if (recent.length > 0 && rest.length > 0)
-					order.push({ group: "rest", label: grouping.rest, count: rest.length });
+					order.push({ group: "rest", label: t(grouping.rest), count: rest.length });
 				push(rest);
 			}
 		}
@@ -996,45 +995,16 @@ export class ModelBrowserState {
 	// ─── Internals ──────────────────────────────────────────────────────────
 
 	#scopedHits(item: ModelBrowserItem, provider: string, model: string): [number, number][] | undefined {
-		const label = this.pickerLabel(item);
-		if (label !== item.selector) return fuzzyHits(label, model);
+		const name = this.#displayName(item);
+		if (name !== undefined) return fuzzyHits(name, model);
+		const providerLabel = providerDisplayName(item.provider);
 		const idHits = fuzzyHits(item.id, model) ?? [];
-		const offset = item.provider.length + 1;
+		const offset = providerLabel.length + 1;
 		const ranges = [
-			...(fuzzyHits(item.provider, provider) ?? []),
+			...(fuzzyHits(providerLabel, provider) ?? []),
 			...idHits.map(([start, end]): [number, number] => [start + offset, end + offset]),
 		];
 		return ranges.length > 0 ? ranges : undefined;
-	}
-
-	/** Note the earliest upcoming dated credit card across every listed model, shown or not. */
-	#trackCreditClock(): void {
-		const now = Date.now();
-		let next = Number.POSITIVE_INFINITY;
-		for (const row of this.#items.peek()) {
-			if (isSeparator(row)) continue;
-			const at = getFactoryDroidCreditRate(row.model, now)?.next?.at;
-			if (at !== undefined && at < next) next = at;
-		}
-		this.#nextCreditChange = next;
-	}
-
-	/**
-	 * A dated credit card took effect since the query was ranked: re-rank, so
-	 * the `free` search word follows the rate in force (the selection stays
-	 * on its model when still listed).
-	 */
-	#syncCreditClock(): void {
-		if (this.#nextCreditChange === Number.POSITIVE_INFINITY || Date.now() < this.#nextCreditChange) return;
-		this.#trackCreditClock();
-		// The ranker memoizes `provider/model` haystacks, `free` word included.
-		this.#ranker = undefined;
-		if (!this.query.trim()) return;
-		batch(() => {
-			const row = this.#visible.peek()[this.#selected.peek()];
-			this.#refilter(row && !isSeparator(row) ? row.selector : undefined);
-			this.#clampWindow();
-		});
 	}
 
 	#syncAffinity(): void {

@@ -8,12 +8,32 @@ import { settingsScreen, setupSettingsWindow } from "../../helpers/settings-wind
 import { cfgRetryUsageAwareFallback } from "@oh-my-pi/pi-coding-agent/session/settings";
 import { cfgAdvisorEnabled } from "@oh-my-pi/pi-coding-agent/advisor/settings";
 import { currentTheme, setCurrentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import type { TspPrefsProps } from "@oh-my-pi/pi-wire";
+import { getLocale, setLocale } from "../../../src/i18n";
 
 const restoreTheme = currentTheme();
 afterAll(() => setCurrentTheme(restoreTheme));
 
 describe("settings layout", () => {
 	const mountSettingsWindow = setupSettingsWindow();
+
+	it("keeps distinct section targets when navigating the Chinese settings sidebar", () => {
+		const previous = getLocale();
+		try {
+			setLocale("zh-CN");
+			const term = mountSettingsWindow();
+			const prefs = () => term.surface.layer()[0]!.props() as TspPrefsProps;
+			term.press("tab");
+			expect(prefs().focus).toBe("theme");
+			term.press("down");
+			expect(prefs().focus).toBe("composer");
+			const selected = prefs().sections.find(section => section.id === prefs().focus);
+			expect(selected?.title).toBe("输入框");
+			expect(selected?.rows.some(row => row.id === "composer.bar")).toBe(true);
+		} finally {
+			setLocale(previous);
+		}
+	});
 
 	it("every UI setting declares a group registered in TAB_GROUPS for its tab", () => {
 		const violations: string[] = [];

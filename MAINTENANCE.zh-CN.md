@@ -1,7 +1,7 @@
 # Oh My Pi 简体中文分支 · 维护手册
 
-本仓库是 `oh-my-pi` v19.4.9 的简体中文汉化分支，基线 tag `v19.4.9`，
-分支 `zh-cn`。目标：界面文案全量中文，macOS 与 Windows 均可构建。
+本项目从 `oh-my-pi` 的 `v19.4.9` 建立汉化分支，当前同步至 **v19.8.4**。
+本地维护分支为 `zh-cn`，GitHub 的 `main` 只发布源码，不包含个人配置或二进制文件。
 
 完整技术说明见 [`docs/i18n-zh-cn.md`](docs/i18n-zh-cn.md)；本页是日常维护速查。
 
@@ -11,7 +11,7 @@
 # 单次启动中文
 OMP_LANG=zh-CN omp
 
-# 永久生效：写配置（~/.omp/config.yml）
+# 永久生效：写配置（默认 ~/.omp/agent/config.yml）
 tui:
   language: zh-CN
 ```
@@ -22,7 +22,8 @@ tui:
 
 ```bash
 export PATH="$HOME/.bun/bin:$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
-bun install
+bun install --frozen-lockfile
+bun run build:native
 
 cd packages/coding-agent
 
@@ -70,9 +71,9 @@ Windows 交叉编译需要先把官方预编译原生插件放进
 ```bash
 cd packages/coding-agent
 bun scripts/i18n/extract-ui-strings.ts --check   # 期望 100%
-bun test test/i18n/render.test.tsx               # 4 个用例
-bun check --no-script -p tsconfig.json           # 仅剩上游既有 session-move-notice.ts 报错
-cd ../tui && bun check --no-script -p tsconfig.json
+bun test test/i18n/render.test.tsx test/modes/components/settings-layout.test.ts test/ui/tools/eval.test.ts
+bun check --no-script -p tsconfig.json
+cd ../tui && bun check --no-script -p tsconfig.json && bun test test/term-rows-array.test.tsx
 ```
 
 ## 7. 提交历史
@@ -85,7 +86,7 @@ git log --oneline v19.4.9..zh-cn
 - `fff7d45` 全量覆盖与文档
 - `87ac7fe` 设置窗口、快捷键、欢迎页、通知条
 
-升级上游时先 `git fetch --tags` 再 rebase 到新 tag，冲突集中在
+升级上游时按下节脚本备份并合并新 tag，冲突集中在
 `settings.tsx`、`prefs.ts`、`hotkeys.ts`、`zh-CN.json` 与 `extract-ui-strings.ts`。
 
 ## 8. 自动跟进上游（定时任务）
@@ -102,7 +103,5 @@ bash scripts/zh-update.sh finish   # 安装、覆盖率门禁、类型检查、�
 必须先把新文案补进 `zh-CN.json`（动态句子进 `i18n/index.ts` 的 `RULES`）。
 需要 Windows 产物时加 `ZH_BUILD_WINDOWS=1`，脚本会下载同版本原生插件再交叉编译。
 
-Codex 里已注册每日 10:00 的定时任务「OMP 汉化每日同步」（automation id
-`effc6200-a96b-47c2-8316-dbac57a7ce31`）。它按上面的流程检查、合并、翻译、
-测试、构建并提交；没有新版本时只回一行「今日无更新」。可在 Codex 的
-Scheduled 面板暂停或改时间。
+以上脚本用于将 `origin` 指向上游官方仓库的本地维护分支。直接克隆汉化仓库时，
+`origin` 指向汉化仓库，不能用它查找官方发布标签。

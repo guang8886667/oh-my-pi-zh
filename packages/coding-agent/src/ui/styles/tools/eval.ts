@@ -18,6 +18,7 @@ import { replaceTabs, truncate, visibleWidth, wrap } from "@oh-my-pi/pi-tui/text
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
 import { formatDuration, formatNumber, sanitizeText } from "@oh-my-pi/pi-utils";
 import { splitAroundViews } from "@oh-my-pi/pi-utils/view-split";
+import { t } from "../../../i18n";
 import { formatChangesOmitted } from "../../../tools/details/bash";
 import type { EvalStatusEvent } from "../../../tools/details/eval";
 import { formatArtifactErrorNotice, formatTruncationMetaNotice } from "../../../tools/output-meta-format";
@@ -29,7 +30,7 @@ import { type StatusInk, statusFace } from "../../tools/eval-status";
 import { styledModelBadge } from "./agent-common";
 import { resultPictures, withoutDrawnPlaceholders } from "./file-common";
 import { codeCellRows } from "./code-cell";
-import { bracketed, COLLAPSED_JSON, EXPANDED_JSON, frameInner, PREVIEW_WINDOW_ROWS } from "./frame";
+import { bracketed, COLLAPSED_JSON, EXPANDED_JSON, frameInner, PREVIEW_WINDOW_ROWS, toolIcon } from "./frame";
 import { defineToolLook, isExpanded, toolProps } from "./look";
 
 /** Status lines a collapsed cell shows. */
@@ -59,7 +60,7 @@ const INK_COLOR: Readonly<Record<StatusInk, string>> = {
  */
 function statusEventLines(theme: Theme, event: EvalStatusEvent, expanded: boolean): string[] {
 	const face = statusFace(event);
-	const glyph = theme.symbols.icon(face.icon) || theme.symbols.icon("icon.extensionTool");
+	const glyph = toolIcon(theme, face.icon);
 	let line = `${theme.fg(face.failed ? "error" : "muted", glyph)} ${theme.fg(face.heading ? "accent" : face.failed ? "warning" : "muted", face.verb)}`;
 	const target = face.target.map(run => theme.fg(INK_COLOR[run.ink], run.t)).join("");
 	if (target) line += ` ${target}`;
@@ -71,13 +72,13 @@ function statusEventLines(theme: Theme, event: EvalStatusEvent, expanded: boolea
 	const items = face.items?.names ?? [];
 	for (const name of items.slice(0, STATUS_ITEMS)) lines.push(`   ${theme.fg("dim", replaceTabs(name))}`);
 	const more = (face.items?.more ?? 0) + Math.max(0, items.length - STATUS_ITEMS);
-	if (more > 0) lines.push(`   ${theme.fg("dim", `… 还有 ${more} 条`)}`);
+	if (more > 0) lines.push(`   ${theme.fg("dim", t("… {count} more").replace("{count}", String(more)))}`);
 	if (face.preview) {
 		const all = face.preview.text.trimEnd().split("\n");
 		for (const row of all.slice(0, STATUS_PREVIEW_ROWS))
 			lines.push(`   ${theme.fg("toolOutput", truncate(replaceTabs(sanitizeText(row)), 80))}`);
 		if (all.length > STATUS_PREVIEW_ROWS)
-			lines.push(`   ${theme.fg("dim", `… 还有 ${all.length - STATUS_PREVIEW_ROWS} 行未显示`)}`);
+			lines.push(`   ${theme.fg("dim", t(`… ${all.length - STATUS_PREVIEW_ROWS} more lines`))}`);
 	}
 	return lines;
 }
@@ -97,7 +98,7 @@ function statusRows(theme: Theme, events: readonly EvalStatusEvent[], expanded: 
 	const rows: string[] = [];
 	if (hidden > 0)
 		rows.push(
-			`${theme.fg("dim", visible.length > 0 ? tree.branch : tree.last)} ${theme.fg("dim", `… 更早的 ${hidden} 条`)}`,
+			`${theme.fg("dim", visible.length > 0 ? tree.branch : tree.last)} ${theme.fg("dim", `… ${t("{count} earlier").replace("{count}", String(hidden))}`)}`,
 		);
 	visible.forEach((event, i) => {
 		const last = i === visible.length - 1;
@@ -200,7 +201,7 @@ function agentRows(cx: PaintContext, events: readonly EvalStatusEvent[], width: 
 							: theme.fg("muted", symbol("status.pending"));
 		const lead = `${prefix} ${icon} `;
 		const failed = status === "failed" || status === "aborted";
-		const badge = failed ? ` ${theme.fg("error", bracketed(theme, status))}` : "";
+		const badge = failed ? ` ${theme.fg("error", bracketed(theme, t(status)))}` : "";
 		const id = truncate(
 			sanitizeText(text("id") ?? "agent").replace(/\s+/g, " "),
 			Math.max(0, width - visibleWidth(lead) - visibleWidth(badge)),
@@ -271,10 +272,11 @@ function imagePlaceholderRows(node: UiNode, cx: PaintContext): string[] {
 /** Call-level notes: timeout, notice, files changed without a card, background job, truncation warning. */
 function callNotes(theme: Theme, term: EvalTerm): string[] {
 	const notes: string[] = [];
-	if (typeof term.timeout === "number") notes.push(theme.fg("dim", bracketed(theme, `Timeout: ${term.timeout}s`)));
-	if (term.notice) notes.push(theme.fg("dim", bracketed(theme, term.notice)));
-	if (term.changesOmitted) notes.push(theme.fg("dim", formatChangesOmitted(term.changesOmitted)));
-	if (term.jobId) notes.push(theme.fg("dim", bracketed(theme, `Backgrounded: ${term.jobId}`)));
+	if (typeof term.timeout === "number")
+		notes.push(theme.fg("dim", bracketed(theme, `${t("Timeout:")} ${term.timeout}s`)));
+	if (term.notice) notes.push(theme.fg("dim", bracketed(theme, t(term.notice))));
+	if (term.changesOmitted) notes.push(theme.fg("dim", t(formatChangesOmitted(term.changesOmitted))));
+	if (term.jobId) notes.push(theme.fg("dim", bracketed(theme, `${t("Backgrounded:")} ${term.jobId}`)));
 	const meta = term.meta;
 	if (meta?.truncation || meta?.artifactError) {
 		const parts: string[] = [];
@@ -330,9 +332,9 @@ function paintEval(node: UiNode, cx: PaintContext): Block {
 			const output = cellOutputRows(theme, cell, expanded, previewLines, width);
 			const lines = [...output.rows];
 			if (!expanded && output.hidden > 0)
-				lines.push(theme.fg("dim", `… 还有 ${output.hidden} 行未显示（${expandKeyLabel(theme)} 展开）`));
+				lines.push(theme.fg("dim", t(`… ${output.hidden} more lines (${expandKeyLabel(theme)} to expand)`)));
 			if (status.length > 0) {
-				if (lines.length > 0) lines.push(theme.fg("dim", "Status"));
+				if (lines.length > 0) lines.push(theme.fg("dim", t("Status")));
 				lines.push(...status);
 			}
 			rows.push(
@@ -366,7 +368,7 @@ function paintEval(node: UiNode, cx: PaintContext): Block {
 		resultPictures(node, cx).length,
 	).trimEnd();
 	const status = statusRows(theme, term.events ?? [], expanded, term.elided);
-	const statusBlock = status.length > 0 ? [theme.fg("dim", "Status"), ...status] : [];
+	const statusBlock = status.length > 0 ? [theme.fg("dim", t("Status")), ...status] : [];
 	if (!output && status.length === 0) return { rows: notes.length > 0 ? wrap(notes.join("\n"), width) : [] };
 	if (!output || expanded) {
 		const styled = output ? output.split("\n").map(line => theme.fg("toolOutput", line)) : [];
@@ -383,7 +385,9 @@ function paintEval(node: UiNode, cx: PaintContext): Block {
 			truncate(
 				theme.fg(
 					"dim",
-					`… （更早的 ${tail.skipped} 行，显示 ${tail.rows.length} / ${tail.skipped + tail.rows.length}；${expandKeyLabel(theme)} 展开）`,
+					t(
+						`… (${tail.skipped} earlier lines, showing ${tail.rows.length} of ${tail.skipped + tail.rows.length}) (${expandKeyLabel(theme)} to expand)`,
+					),
 				),
 				width,
 			),

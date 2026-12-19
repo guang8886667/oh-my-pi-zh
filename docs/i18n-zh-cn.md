@@ -9,7 +9,7 @@ TUI 界面文本、设置项、命令面板、提示与状态行等**界面文�
 | 项目 | 值 |
 | --- | --- |
 | 上游 | `https://github.com/can1357/oh-my-pi` |
-| 基线 | tag `v19.4.9` |
+| 初始基线 / 已同步版本 | `v19.4.9` / `v19.8.4` |
 | 分支 | `zh-cn` |
 | 词典 | `packages/coding-agent/src/i18n/zh-CN.json` |
 | 抽取脚本 | `packages/coding-agent/scripts/i18n/extract-ui-strings.ts` |
@@ -65,8 +65,9 @@ bun scripts/i18n/extract-ui-strings.ts
 bun scripts/i18n/extract-ui-strings.ts --check
 ```
 
-当前状态：**4718 / 4718，覆盖率 100%**（统计口径 = UI 目录 + 各域 `settings.ts`；
-SQL 语句、单 token 标识符与协议帧被脚本过滤，不参与统计）。
+v19.8.4：**5196 / 5196，覆盖率 100%**。统计范围为界面、模式、命令行、配置、
+命令、调试菜单及各域的 `settings.ts` 与 `*-settings.ts`。设置说明即使超过 220 个字符
+或包含网址也计入统计。运行时拼接的文案和自定义绘制界面仍需单独验证。
 
 新增英文文案后：
 
@@ -127,7 +128,7 @@ SQL 语句、单 token 标识符与协议帧被脚本过滤，不参与统计）
 
 ```bash
 export PATH="$HOME/.bun/bin:$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
-bun install
+bun install --frozen-lockfile
 bun run build:native            # 生成 packages/natives/native/pi_natives.<platform>.node
 cd packages/coding-agent
 bun run build                   # scripts/build-binary.ts
@@ -142,11 +143,16 @@ bun run build                   # scripts/build-binary.ts
   `packages/natives/native/`）：
 
 ```bash
-# 1) 取官方预编译的原生插件（版本号必须与仓库一致）
-curl -sL -o /tmp/n.tgz \
-  https://registry.npmjs.org/@oh-my-pi/pi-natives-win32-x64/-/pi-natives-win32-x64-19.4.9.tgz
-tar -xzf /tmp/n.tgz -C /tmp
-cp /tmp/package/pi_natives.win32-x64.node packages/natives/native/
+# 1) 在仓库根目录取两个架构的同版本官方原生插件
+version="$(bun -p 'require("./packages/natives/package.json").version')"
+tmp="$(mktemp -d)"
+for arch in x64 arm64; do
+  pkg="pi-natives-win32-$arch"
+  curl -fsSL -o "$tmp/$arch.tgz" \
+    "https://registry.npmjs.org/@oh-my-pi/$pkg/-/$pkg-$version.tgz" || exit 1
+  tar -xzf "$tmp/$arch.tgz" -C "$tmp" "package/pi_natives.win32-$arch.node" || exit 1
+  cp "$tmp/package/pi_natives.win32-$arch.node" packages/natives/native/
+done
 
 # 2) 交叉编译
 cd packages/coding-agent
@@ -173,6 +179,6 @@ CROSS_TARGET=win32-arm64 bun run build   # arm64
 
 ```bash
 cd packages/coding-agent
-bun test test/i18n/render.test.tsx
-bun check --no-script -p tsconfig.json     # 已知既有错误：session-move-notice.ts
+bun test test/i18n/render.test.tsx test/modes/components/settings-layout.test.ts test/ui/tools/eval.test.ts
+bun check --no-script -p tsconfig.json
 ```

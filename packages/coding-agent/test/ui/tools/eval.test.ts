@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { type PaintEnvironment, staticEnvironment } from "@oh-my-pi/pi-tui/term/paint";
 import { loadThemeSync } from "@oh-my-pi/pi-tui/theme/loader";
+import { getLocale, setLocale } from "../../../src/i18n";
 import { evalPresenter } from "../../../src/ui/tools/eval";
 import { ToolCall } from "../../../src/ui/transcript/tool-block";
 import { plainToolRows, toolScreenSuite } from "./screens";
@@ -28,6 +29,34 @@ toolScreenSuite({
 			},
 		}),
 	},
+});
+
+test("translates eval facts without rewriting the same words in commands or output", () => {
+	const previous = getLocale();
+	try {
+		setLocale("zh-CN");
+		const env = staticEnvironment(loadThemeSync("dark"));
+		const code = 'sh("exit 1")';
+		const call = new ToolCall({ id: "cell", name: "eval", presenter: evalPresenter, args: { code } });
+		const statusEvents = [
+			{ op: "glob", pattern: "*.ts", count: 1200 },
+			{ op: "run", cmd: "exit 1", code: 1 },
+		];
+		call.updateResult(
+			{
+				content: [{ type: "text", text: "timed out" }],
+				details: { cells: [{ index: 0, code, output: "timed out", status: "complete", statusEvents }] },
+			},
+			false,
+		);
+		const rows = plainToolRows(call, env).join("\n");
+		expect(rows).toContain("1.2K 个文件");
+		expect(rows).toContain("sh exit 1");
+		expect(rows).toContain("退出码 1");
+		expect(rows).toContain("timed out");
+	} finally {
+		setLocale(previous);
+	}
 });
 
 test("names the changed files a cell lists no card for", () => {

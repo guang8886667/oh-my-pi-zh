@@ -13,16 +13,17 @@
  * (`styles/pickers/model-browser`).
  */
 import { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
-import { t } from "../../../i18n";
+import { providerDisplayName } from "@oh-my-pi/pi-catalog/compat/auth";
 import { For, type JSXNode } from "@oh-my-pi/pi-tui";
 import { sanitizeText } from "@oh-my-pi/pi-utils";
 import type { TspSpan, TspText } from "@oh-my-pi/pi-wire";
+import { t } from "../../../i18n";
 import {
 	formatCostDetail,
 	heldRoles,
 	isFreeModel,
 	type ModelBrowserItem,
-	nextCreditRateNote,
+	modelFactLabel,
 	previewPrice,
 	type RoleAssignment,
 	roleChipLabel,
@@ -47,7 +48,7 @@ import {
 /** Detail chips as spans: the current mark, then each held role (auto-selected ones hollow and dim). */
 export function roleChipSpans(current: boolean, roles: readonly RoleChip[]): TspSpan[] {
 	const spans: TspSpan[] = [];
-	if (current) spans.push({ s: "success", t: `${glyph("status.enabled")} current` });
+	if (current) spans.push({ s: "success", t: `${glyph("status.enabled")} ${t("current")}` });
 	for (const role of roles) {
 		if (spans.length > 0) spans.push({ s: "dim", t: " · " });
 		spans.push(
@@ -63,7 +64,7 @@ export function roleChipSpans(current: boolean, roles: readonly RoleChip[]): Tsp
 
 function itemLabel(browser: ModelBrowserState, item: ModelBrowserItem, showProvider: boolean): TspSpan[] {
 	const label: TspSpan[] = [];
-	if (showProvider) label.push({ s: "dim", t: `${item.provider}/` });
+	if (showProvider) label.push({ s: "dim", t: `${providerDisplayName(item.provider)}/` });
 	label.push(item.labelColor ? { s: item.labelColor, t: item.id } : { t: item.id });
 	if (item.selector === browser.currentSelector) label.push({ s: "success", t: ` ${glyph("status.enabled")}` });
 	return label;
@@ -91,7 +92,7 @@ function ModelItem(props: { browser: ModelBrowserState; item: ModelBrowserItem }
 			value={() => [{ s: "dim", t: metrics() }]}
 			detail={() => {
 				const over = row().overContext;
-				return over ? [{ s: "warning", t: `${glyph("status.disabled")} context>${over}` }] : undefined;
+				return over ? [{ s: "warning", t: `${glyph("status.disabled")} ${t("context")}>${over}` }] : undefined;
 			}}
 			tone={() => (row().overContext ? "muted" : undefined)}
 		/>
@@ -106,9 +107,9 @@ function detailChildren(browser: ModelBrowserState): JSXNode[] {
 	const children: JSXNode[] = [
 		<row gap="sm" align="center" wrap>
 			<text spans={[{ s: "strong", t: model.name }]} />
-			{model.isNew ? <badge text="新" tone="accent" /> : null}
-			{model.isBeta ? <badge text="测试" tone="warning" /> : null}
-			{model.isRecommended ? <badge text="推荐" tone="success" /> : null}
+			{model.isNew ? <badge text={modelFactLabel("new")} tone="accent" /> : null}
+			{model.isBeta ? <badge text={t("beta")} tone="warning" /> : null}
+			{model.isRecommended ? <badge text={t("recommended")} tone="success" /> : null}
 		</row>,
 		<text
 			spans={[{ s: "muted", t: browser.detailFacts(selected, { badges: false, description: false }).join(" · ") }]}
@@ -118,7 +119,10 @@ function detailChildren(browser: ModelBrowserState): JSXNode[] {
 	const description = flatDescription(model.description);
 	if (description) children.push(<text spans={[{ s: "dim", t: description }]} wrap="word" lines={2} />);
 	if (browser.isOverContext(selected)) {
-		const warning = `${glyph("status.disabled")} context ${tokenCount(browser.contextTokens)} exceeds ${tokenCount(model.contextWindow ?? 0)} limit · compacts with current model, then switches`;
+		const message = t("context {used} exceeds {limit} limit · compacts with current model, then switches")
+			.replace("{used}", tokenCount(browser.contextTokens))
+			.replace("{limit}", tokenCount(model.contextWindow ?? 0));
+		const warning = `${glyph("status.disabled")} ${message}`;
 		children.push(<text spans={[{ s: "warning", t: warning }]} wrap="word" />);
 	} else {
 		const chips = roleChipSpans(selected.selector === browser.currentSelector, browser.roleChips(model));
@@ -156,7 +160,7 @@ export function ModelBrowser(props: { browser: ModelBrowserState }): JSXNode {
 					const text =
 						browser.emptyNote?.trim() ||
 						(browser.query.trim() ? "No matching models" : "No models available in this scope");
-					return [{ s: "muted", t: text }];
+					return [{ s: "muted", t: t(text) }];
 				}}
 				virtual
 				grow={1}
@@ -179,7 +183,7 @@ function roleBadge(browser: ModelBrowserState, role: string, assignment: RoleAss
 	const info = browser.source.getRoleInfo(role);
 	const level =
 		assignment && assignment.thinkingLevel !== ThinkingLevel.Inherit
-			? t(getConfiguredThinkingLevelMetadata(assignment.thinkingLevel).label)
+			? getConfiguredThinkingLevelMetadata(assignment.thinkingLevel).label
 			: undefined;
 	return (
 		<badge
@@ -187,8 +191,8 @@ function roleBadge(browser: ModelBrowserState, role: string, assignment: RoleAss
 			tone={assignment ? (assignment.autoSelected ? "muted" : "accent") : undefined}
 			title={
 				assignment
-					? `${info.name}${assignment.autoSelected ? ` (${t("auto-selected")})` : ""}${level ? ` · ${t("thinking")} ${t(level)}` : ""}`
-					: `${info.name}: not assigned`
+					? `${t(info.name)}${assignment.autoSelected ? ` (${t("auto-selected")})` : ""}${level ? ` · ${t("thinking")} ${t(level)}` : ""}`
+					: `${t(info.name)}: ${t("not assigned")}`
 			}
 		/>
 	);
@@ -214,7 +218,9 @@ export function modelPreview(
 			spans={[
 				{
 					s: "warning",
-					t: `Context ${tokenCount(browser.contextTokens)} exceeds the ${tokenCount(ctx)} limit · compacts with the current model, then switches`,
+					t: t("Context {used} exceeds the {limit} limit · compacts with the current model, then switches")
+						.replace("{used}", tokenCount(browser.contextTokens))
+						.replace("{limit}", tokenCount(ctx)),
 				},
 			]}
 			wrap="word"
@@ -223,12 +229,10 @@ export function modelPreview(
 	const held = heldRoles(model, browser.roles, browser.source);
 	if (mode === "compact") {
 		const facts: { k: TspText; v: TspText }[] = [];
-		if (ctx > 0) facts.push({ k: "ctx", v: tokenCount(ctx) });
-		if (out > 0) facts.push({ k: "out", v: tokenCount(out) });
-		facts.push({ k: "价格", v: isFreeModel(model) ? t("free") : formatCostDetail(model) });
-		const credits = nextCreditRateNote(model);
-		if (credits) facts.push({ k: "then", v: credits });
-		facts.push({ k: "推理", v: model.reasoning ? "是" : "否" });
+		if (ctx > 0) facts.push({ k: t("ctx"), v: tokenCount(ctx) });
+		if (out > 0) facts.push({ k: t("out"), v: tokenCount(out) });
+		facts.push({ k: t("price"), v: isFreeModel(model) ? t("free") : formatCostDetail(model) });
+		facts.push({ k: t("reasoning"), v: model.reasoning ? t("yes") : t("no") });
 		const chips: JSXNode[] = [];
 		if (item.selector === current) chips.push(<badge text={t("current")} tone="success" />);
 		for (const { role, assignment } of held) chips.push(roleBadge(browser, role, assignment));
@@ -244,45 +248,47 @@ export function modelPreview(
 	}
 	const badges: JSXNode[] = [];
 	if (item.selector === current) badges.push(<badge text={t("current")} tone="success" />);
-	if (model.isNew) badges.push(<badge text="新" tone="accent" />);
-	if (model.isBeta) badges.push(<badge text="测试" tone="warning" />);
-	if (model.isRecommended) badges.push(<badge text="推荐" tone="success" />);
-	if (model.reasoning) badges.push(<badge text="推理" />);
-	if (model.input.includes("image")) badges.push(<badge text="视觉" />);
+	if (model.isNew) badges.push(<badge text={modelFactLabel("new")} tone="accent" />);
+	if (model.isBeta) badges.push(<badge text={t("beta")} tone="warning" />);
+	if (model.isRecommended) badges.push(<badge text={t("recommended")} tone="success" />);
+	if (model.reasoning) badges.push(<badge text={t("reasoning")} />);
+	if (model.input.includes("image")) badges.push(<badge text={t("vision")} />);
 	const measured = browser.measured(item);
 	const speed: string[] = [];
 	if (measured) {
 		speed.push(`${formatTps(measured.perf.tps).replace("t/s", " t/s")}${measured.tier ? ` ${measured.tier}` : ""}`);
 		if (measured.perf.ttftMs !== null) speed.push(`${formatTtft(measured.perf.ttftMs).replace("s", " s")} TTFT`);
-		speed.push(`${measured.perf.samples} ${measured.perf.samples === 1 ? "sample" : "samples"}`);
+		speed.push(`${measured.perf.samples} ${t(measured.perf.samples === 1 ? "sample" : "samples")}`);
 	} else if (model.tps != null && Number.isFinite(model.tps) && model.tps > 0) {
-		speed.push(`~${formatTps(model.tps).replace("t/s", " t/s")} (catalog)`);
+		speed.push(`~${formatTps(model.tps).replace("t/s", " t/s")} ${t("(catalog)")}`);
 	}
 	const facts: { k: TspText; v: TspText }[] = [];
 	const fact = (k: string, v: string | undefined): void => {
-		if (v) facts.push({ k: [{ s: "muted", t: k }], v: [{ s: "mono", t: v }] });
+		if (v) facts.push({ k: [{ s: "muted", t: t(k) }], v: [{ s: "mono", t: v }] });
 	};
 	fact("Context", ctx > 0 ? ctx.toLocaleString("en-US") : undefined);
 	const compaction = browser.source.compactionPointFor?.(model);
 	if (compaction) {
+		const source =
+			compaction.source === "global" || compaction.source === "default" ? t(compaction.source) : compaction.source;
 		const value =
 			compaction.tokens === undefined
-				? "off"
-				: `${compaction.tokens.toLocaleString("en-US")}${compaction.basis !== undefined ? ` · ${compaction.basis}` : ""}`;
+				? t("off")
+				: `${compaction.tokens.toLocaleString("en-US")}${compaction.basis !== undefined ? ` · ${t(compaction.basis)}` : ""}`;
 		facts.push({
-			k: [{ s: "muted", t: "Compacts at" }],
+			k: [{ s: "muted", t: t("Compacts at") }],
 			v: [
 				{ s: "mono", t: value },
-				{ s: "dim", t: ` · ${compaction.source}` },
+				{ s: "dim", t: ` · ${source}` },
 			],
 		});
 	}
-	fact("最大输出", out > 0 ? out.toLocaleString("en-US") : undefined);
-	fact("价格", isFreeModel(model) ? t("free") : previewPrice(model));
-	fact("速度", speed.length > 0 ? speed.join(" · ") : undefined);
-	fact("智力", intelligenceOf(model) === undefined ? undefined : String(intelligenceOf(model)));
-	fact("输入", model.input.join(" · "));
-	fact("推理", model.reasoning ? "是" : "否");
+	fact("Max output", out > 0 ? out.toLocaleString("en-US") : undefined);
+	fact("Price", previewPrice(model));
+	fact("Speed", speed.length > 0 ? speed.join(" · ") : undefined);
+	fact("Intelligence", intelligenceOf(model) === undefined ? undefined : String(intelligenceOf(model)));
+	fact("Input", model.input.map(t).join(" · "));
+	fact("Reasoning", model.reasoning ? t("yes") : t("no"));
 	const heldBy = new Map(held.map(entry => [entry.role, entry.assignment]));
 	const roles: JSXNode[] = [];
 	for (const role of browser.source.knownRoleIds) {
@@ -307,7 +313,7 @@ export function modelPreview(
 		<kv items={facts} />,
 		warning,
 		roles.length > 0 ? (
-			<section head="角色">
+			<section head={t("Roles")}>
 				<row gap="xs" wrap>
 					{roles}
 				</row>

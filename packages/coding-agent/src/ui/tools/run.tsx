@@ -10,6 +10,7 @@ import { formatBytes, getProjectDir, parseSpillUrl, sanitizeText, spillUrl } fro
 import type { JSXNode } from "@oh-my-pi/pi-tui";
 import { replaceTabs } from "@oh-my-pi/pi-tui/text/width";
 import type { TspSpan, TspTone } from "@oh-my-pi/pi-wire";
+import { t } from "../../i18n";
 import {
 	formatArtifactErrorNotice,
 	formatTruncationMetaNotice,
@@ -63,7 +64,7 @@ export interface RunFootProps {
 export function RunFoot(props: RunFootProps): JSXNode {
 	const failedWithCode = props.state === "failed" && props.exitCode !== undefined && props.exitCode !== 0;
 	const state = failedWithCode
-		? { word: `exit ${props.exitCode}`, tone: RUN_STATE.failed.tone }
+		? { word: t("exit {code}").replace("{code}", String(props.exitCode)), tone: RUN_STATE.failed.tone }
 		: RUN_STATE[props.state];
 	const facts = (props.facts ?? []).map(fact => fact.trim()).filter(fact => fact.length > 0);
 	const factSpans: TspSpan[] = [];
